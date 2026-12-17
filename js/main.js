@@ -98,21 +98,31 @@ let currentTrack = null;
 let isSpectator = false;
 let spectateIdx = 0;
 
+let selectedTransport = 'relay'; // 'relay' (HTTPS 443 office-safe) | 'p2p'
+let invitedBrokerIndex = 0;
+
 // Networking & input tracking
-const remoteInputs = new Map(); // host: playerId -> bitmask
+const remoteInputs = new Map(); // host: playerId -> held bitmask
+const remotePendingEdges = new Map(); // host: playerId -> latched rising-edge pulse bits (ITEM/HORN/RESET)
+const EDGE_BITS_MASK = INPUT_BITS.ITEM | INPUT_BITS.HORN | INPUT_BITS.RESET;
+
 const keysDown = new Set();
 const touchBits = new Set();
+let prevLocalMask = 0;
+let localPendingEdges = 0;
 let lastSentMask = -1;
 let lastInputSendTime = 0;
 let lastSnapSendTime = 0;
 let inputSeq = 0;
 
-// Client-side interpolation targets (id -> snapshot state)
+// Client-side interpolation & local prediction grace windows
 const remoteTargets = new Map();
-let clientLatestSnap = null;
+let localDriftGraceUntil = 0;
+let localWheelieGraceUntil = 0;
 let lastBannerTimeout = null;
 let teamsPopupTimeout = null;
 let rouletteSoundTimer = 0;
+let missileWarnTimer = 0;
 
 // Host background loop backup timer (keeps multiplayer alive if host tab is throttled)
 let hostBgInterval = null;
@@ -166,6 +176,18 @@ const net = new NetworkManager({
   onClientMessage(pid, msg) {
     if (msg.t === 'input') {
       remoteInputs.set(pid, msg.m | 0);
+      if (msg.e) {
+        remotePendingEdges.set(pid, (remotePendingEdges.get(pid) || 0) | (msg.e & EDGE_BITS_MASK));
+      }
+    } else if (msg.t === 'dismiss_teams') {
+      if (raceState) {
+        const r = raceState.racers.find((x) => x.id === pid);
+        if (r && r.slowTimer > 0) {
+          r.slowTimer = Math.min(r.slowTimer, 0.25);
+          r.bubbleText = 'CALL RIFIUTATA! 😎';
+          r.bubbleTimer = 1.1;
+        }
+      }
     } else if (msg.t === 'profile') {
       const p = lobbyPlayers.find((x) => x.id === pid);
       if (p) {
@@ -429,6 +451,21 @@ function initStaticUI() {
     broadcastLobby();
   });
 
+  // Transport toggle (Relay HTTPS 443 vs P2P)
+  const syncTransportButtons = () => {
+    $('btn-tr-relay').classList.toggle('active', selectedTransport === 'relay');
+    $('btn-tr-p2p').classList.toggle('active', selectedTransport === 'p2p');
+  };
+  $('btn-tr-relay').addEventListener('click', () => {
+    selectedTransport = 'relay';
+    syncTransportButtons();
+  });
+  $('btn-tr-p2p').addEventListener('click', () => {
+    selectedTransport = 'p2p';
+    syncTransportButtons();
+  });
+  window._syncTransportButtons = syncTransportButtons;
+
   // Home CTA buttons
   $('btn-create-room').addEventListener('click', handleCreateRoom);
   $('btn-join-room').addEventListener('click', handleJoinRoom);
@@ -462,12 +499,14 @@ function initStaticUI() {
     renderLobbyUI();
   });
 
-  // Race utility buttons
-  $('btn-mute').addEventListener('click', () => {
+  // Race utility buttons (blur immediately so SPACE never accidentally clicks them!)
+  $('btn-mute').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     sound.setMuted(!sound.muted);
     $('btn-mute').textContent = sound.muted ? '🔇' : '🔊';
   });
-  $('btn-race-abort').addEventListener('click', () => {
+  $('btn-race-abort').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     if (net.mode === 'solo') {
       sound.stopEngine();
       raceState = null;
@@ -485,10 +524,26 @@ function initStaticUI() {
       enterHomeScreen();
     }
   });
-  $('btn-teams-dismiss').addEventListener('click', () => {
+  $('btn-teams-dismiss').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     $('teams-call-popup').classList.add('hidden');
+    if (net.isHost && raceState) {
+      const me = raceState.racers.find((r) => r.id === net.localId);
+      if (me && me.slowTimer > 0) {
+        me.slowTimer = Math.min(me.slowTimer, 0.25);
+        me.bubbleText = 'CALL RIFIUTATA! 😎';
+        me.bubbleTimer = 1.1;
+      }
+    } else {
+      net.sendToHost({ t: 'dismiss_teams' });
+    }
   });
-  $('btn-spec-next').addEventListener('click', () => {
+  $('hud-wrong-way').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    localPendingEdges |= INPUT_BITS.RESET;
+  });
+  $('btn-spec-next').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     if (!raceState || raceState.racers.length === 0) return;
     spectateIdx = (spectateIdx + 1) % raceState.racers.length;
   });
@@ -550,6 +605,15 @@ function syncGarageSelections() {
 function checkUrlRoomParam() {
   const params = new URLSearchParams(window.location.search);
   const code = params.get('room');
+  const t = params.get('t');
+  const b = params.get('b');
+  if (t === 'p2p') {
+    selectedTransport = 'p2p';
+    window._syncTransportButtons?.();
+  }
+  if (b !== null && !Number.isNaN(Number(b))) {
+    invitedBrokerIndex = Number(b);
+  }
   if (code) {
     const clean = code.trim().toUpperCase().slice(0, 6);
     $('input-room-code').value = clean;
@@ -581,9 +645,14 @@ async function handleCreateRoom() {
   sound.ensureContext();
   const btn = $('btn-create-room');
   btn.disabled = true;
-  setHomeStatus('Creazione stanza P2P in corso...', 'info');
+  setHomeStatus(
+    selectedTransport === 'relay'
+      ? 'Connessione al Relay HTTPS (porta 443)...'
+      : 'Creazione stanza P2P in corso...',
+    'info'
+  );
   try {
-    const { roomCode, playerId } = await net.createRoom();
+    const { roomCode, playerId } = await net.createRoom({ transport: selectedTransport });
     lobbyPlayers = [
       {
         id: playerId,
@@ -596,7 +665,7 @@ async function handleCreateRoom() {
       },
     ];
     $('lobby-chat-log').innerHTML = '';
-    appendChat('Sistema', `Stanza ${roomCode} creata! Invia il link ai colleghi.`, '#16a34a');
+    appendChat('Sistema', `Stanza ${roomCode} creata (${net.transportLabel})! Invia il link ai colleghi.`, '#16a34a');
     enterLobbyScreen();
   } catch (err) {
     setHomeStatus(err.message, 'error');
@@ -618,7 +687,10 @@ async function handleJoinRoom() {
   try {
     profile.name = sanitizeName($('input-name').value) || profile.name;
     saveProfile();
-    const welcome = await net.joinRoom(code, profile);
+    const welcome = await net.joinRoom(code, profile, {
+      transport: selectedTransport,
+      brokerIndex: invitedBrokerIndex,
+    });
     $('lobby-chat-log').innerHTML = '';
     if (welcome.lobby) applyLobbyState(welcome.lobby);
     if (welcome.inRace && welcome.raceInit) {
@@ -656,7 +728,7 @@ function handlePlaySolo() {
 }
 
 function handleCopyInviteLink() {
-  const url = `${window.location.origin}${window.location.pathname}?room=${net.roomCode}`;
+  const url = `${window.location.origin}${window.location.pathname}${net.getInviteQuery()}`;
   const btn = $('btn-copy-link');
   const markCopied = () => {
     const old = btn.textContent;
@@ -691,7 +763,14 @@ function broadcastLobby() {
 }
 
 function applyLobbyState(msg) {
-  if (Array.isArray(msg.players)) lobbyPlayers = msg.players;
+  if (Array.isArray(msg.players)) {
+    lobbyPlayers = msg.players;
+    // Sync local profile color if host auto-reassigned duplicate color on join!
+    const me = lobbyPlayers.find((p) => p.id === net.localId);
+    if (me && me.color && me.color !== profile.color) {
+      profile.color = me.color;
+    }
+  }
   if (msg.settings) settings = { ...settings, ...msg.settings };
   if (currentScreen === 'lobby') renderLobbyUI();
 }
@@ -762,6 +841,7 @@ function computeBotCount() {
 
 function renderLobbyUI() {
   $('lobby-room-code').textContent = net.roomCode || 'SOLO';
+  $('lobby-transport-badge').textContent = net.transportLabel;
   $('btn-copy-link').classList.toggle('hidden', net.mode === 'solo');
   $('lobby-role-badge').textContent =
     net.mode === 'solo' ? 'SOLO' : net.isHost ? 'HOST' : 'PILOTA';
@@ -927,6 +1007,7 @@ function packRaceInit() {
 function hostLaunchRace() {
   resetBotMemory();
   remoteInputs.clear();
+  remotePendingEdges.clear();
   remoteTargets.clear();
 
   currentTrack = getTrack(settings.trackId);
@@ -946,7 +1027,6 @@ function hostLaunchRace() {
 
 function clientStartRace(msg, spectator = false) {
   remoteTargets.clear();
-  clientLatestSnap = null;
   currentTrack = getTrack(msg.trackId);
   raceState = createRaceState(currentTrack, msg.grid, {
     laps: msg.laps,
@@ -958,12 +1038,21 @@ function clientStartRace(msg, spectator = false) {
 }
 
 function enterRaceScreen(spectator, champRound, champTotal) {
+  // Blur any focused lobby/home button so pressing SPACE in-race never triggers a button click!
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
   currentScreen = 'race';
   isSpectator = spectator;
   spectateIdx = 0;
   simAccumulator = 0;
   lastFrameTime = performance.now();
   lastSentMask = -1;
+  prevLocalMask = 0;
+  localPendingEdges = 0;
+  localDriftGraceUntil = 0;
+  localWheelieGraceUntil = 0;
+  missileWarnTimer = 0;
 
   showScreen('race');
   renderer.setTrack(currentTrack);
@@ -972,6 +1061,7 @@ function enterRaceScreen(spectator, champRound, champTotal) {
   $('spectator-bar').classList.toggle('hidden', !isSpectator);
   $('teams-call-popup').classList.add('hidden');
   $('hud-wrong-way').classList.add('hidden');
+  $('hud-missile-warn').classList.add('hidden');
   $('hud-finish-timer').classList.add('hidden');
   $('hud-item-box').classList.toggle('hidden', !raceState.itemsEnabled);
 
@@ -1015,14 +1105,14 @@ function stopHostBgLoop() {
 // ==================== CLIENT SNAPSHOT RECONCILIATION ====================
 function clientReceiveSnapshot(snap) {
   if (!raceState || currentScreen !== 'race') return;
-  clientLatestSnap = snap;
+  const now = performance.now();
   raceState.tick = snap.k;
   raceState.phase = snap.p;
   raceState.countdown = snap.cd;
   raceState.raceTimer = snap.rt;
   raceState.finishCountdown = snap.fc;
 
-  // Update traps, missiles, item boxes directly from host
+  // Update traps, missiles (including targetId!), item boxes directly from host
   raceState.traps = (snap.tr || []).map(([id, type, x, y, radius]) => ({
     id,
     type,
@@ -1030,11 +1120,12 @@ function clientReceiveSnapshot(snap) {
     y,
     radius,
   }));
-  raceState.missiles = (snap.ms || []).map(([id, x, y, angle]) => ({
+  raceState.missiles = (snap.ms || []).map(([id, x, y, angle, targetId]) => ({
     id,
     x,
     y,
     angle,
+    targetId: targetId || null,
   }));
   if (snap.bx) {
     snap.bx.forEach((avail, i) => {
@@ -1071,6 +1162,8 @@ function clientReceiveSnapshot(snap) {
       bubbleTimer,
       bestLap,
       checkpoint,
+      surfCode,
+      wrongWay,
     ] = row;
 
     const r = raceState.racers.find((z) => z.id === id);
@@ -1082,11 +1175,9 @@ function clientReceiveSnapshot(snap) {
     r.totalProgress = prog;
     r.finished = !!fin;
     r.finishTime = finTime;
-    r.boostTimer = boostTimer;
     r.spinTimer = spinTimer;
     r.shieldTimer = shieldTimer;
     r.slowTimer = slowTimer;
-    r.wheelieTimer = wheelieTimer;
     r.slipstream = slipstream;
     r.item = item || null;
     r.itemRouletteTimer = rouletting ? 0.2 : 0;
@@ -1095,33 +1186,48 @@ function clientReceiveSnapshot(snap) {
     r.bestLapTime = bestLap;
     r.checkpoint = checkpoint;
 
-    if (id === net.localId && !isSpectator) {
+    if (id === net.localId && !isSpectator && !r.finished) {
+      // Preserve freshly triggered local wheelie/boost for 180ms so in-flight snapshots don't cancel them!
+      if (now > localWheelieGraceUntil || wheelieTimer > 0) {
+        r.wheelieTimer = wheelieTimer;
+      }
+      if (boostTimer > r.boostTimer || now > localDriftGraceUntil) {
+        r.boostTimer = boostTimer;
+      }
+
       // Smooth reconciliation for local player (preserves instant 0ms controls!)
       const errDist = Math.hypot(x - r.x, y - r.y);
-      if (errDist > 90 || raceState.phase === 'countdown' || r.spinTimer > 0) {
+      if (errDist > 105 || raceState.phase === 'countdown' || r.spinTimer > 0) {
         r.x = x;
         r.y = y;
         r.vx = vx;
         r.vy = vy;
         r.angle = angle;
       } else {
-        const pull = errDist > 35 ? 0.28 : 0.14;
+        const pull = errDist > 42 ? 0.24 : 0.12;
         r.x += (x - r.x) * pull;
         r.y += (y - r.y) * pull;
-        r.vx += (vx - r.vx) * 0.22;
-        r.vy += (vy - r.vy) * 0.22;
-        r.angle = wrapAngle(r.angle + wrapAngle(angle - r.angle) * 0.2);
+        r.vx += (vx - r.vx) * 0.2;
+        r.vy += (vy - r.vy) * 0.2;
+        r.angle = wrapAngle(r.angle + wrapAngle(angle - r.angle) * 0.18);
       }
-      // Keep drift visual synced if host ended drift
-      if (!drifting && r.drifting && driftCharge === 0) {
+
+      // Only cancel local drift if past the 180ms RTT grace window!
+      if (!drifting && r.drifting && driftCharge === 0 && now > localDriftGraceUntil) {
         r.drifting = false;
         r.driftCharge = 0;
+      } else if (drifting && r.drifting && driftCharge > r.driftCharge) {
+        r.driftCharge = driftCharge;
       }
     } else {
       // Remote racer -> set smooth interpolation target
+      r.boostTimer = boostTimer;
+      r.wheelieTimer = wheelieTimer;
       r.drifting = !!drifting;
       r.driftCharge = driftCharge;
       r.lean = lean;
+      r.surface = surfCode === 2 ? 'gravel' : surfCode === 1 ? 'curb' : 'asphalt';
+      r.wrongWay = !!wrongWay;
       remoteTargets.set(id, { x, y, vx, vy, angle, lean });
     }
   }
@@ -1249,12 +1355,30 @@ function handleRaceEvent(ev) {
         showBanner('🔥 ULTIMO GIRO! TUTTO GAS!', 'red', 1800);
       }
       break;
-    case 'racer_finish':
+    case 'reset_bike':
+      if (isMe) sound.playResetSwoosh();
+      renderer.spawnParticles(ev.x, ev.y, 12, {
+        color: ['#ffffff', '#00f5d4'],
+        speed: 140,
+        size: 4,
+      });
+      break;
+    case 'racer_finish': {
+      const finR = raceState?.racers.find((z) => z.id === ev.id);
+      if (finR) renderer.spawnConfetti(finR.x, finR.y);
       if (isMe) {
         sound.playFinishFanfare();
-        showBanner('🏁 TRAGUARDO!', 'gold', 2200);
+        const pos = finR ? finR.position : 1;
+        const msg =
+          pos === 1
+            ? '🏆 1° POSTO!! CAMPIONE!'
+            : pos <= 3
+            ? `🏁 ${pos}° POSTO — PODIO!`
+            : `🏁 ${pos}° POSTO — TRAGUARDO!`;
+        showBanner(msg, 'gold', 2400);
       }
       break;
+    }
   }
 }
 
@@ -1480,6 +1604,9 @@ function getLocalInputMask() {
   if (keysDown.has('KeyH') || keysDown.has('KeyC') || touchBits.has('horn')) {
     m |= INPUT_BITS.HORN;
   }
+  if (keysDown.has('KeyR')) {
+    m |= INPUT_BITS.RESET;
+  }
   return m;
 }
 
@@ -1505,6 +1632,9 @@ function setupInputListeners() {
   });
 
   window.addEventListener('keyup', (e) => {
+    if (currentScreen === 'race' && e.code === 'Space') {
+      e.preventDefault();
+    }
     keysDown.delete(e.code);
   });
 
@@ -1547,12 +1677,29 @@ function getFocusRacerId() {
 function stepHostFrame(dt, now) {
   if (!raceState || raceState.phase === 'finished') return;
 
-  remoteInputs.set(net.localId, getLocalInputMask());
+  const localMask = getLocalInputMask();
+  const localRising = (localMask & ~prevLocalMask) & EDGE_BITS_MASK;
+  localPendingEdges |= localRising;
+  prevLocalMask = localMask;
+  remoteInputs.set(net.localId, localMask);
+  if (localPendingEdges) {
+    remotePendingEdges.set(net.localId, (remotePendingEdges.get(net.localId) || 0) | localPendingEdges);
+    localPendingEdges = 0;
+  }
 
   simAccumulator = Math.min(0.12, simAccumulator + dt);
   let steps = 0;
   while (simAccumulator >= FIXED_DT && steps < 5) {
-    stepRaceSimulation(raceState, currentTrack, remoteInputs, FIXED_DT, computeBotInput);
+    // Merge latched edge bits (ITEM/HORN/RESET) into effective input map so fast taps NEVER drop!
+    const effInputs = new Map(remoteInputs);
+    for (const [pid, edges] of remotePendingEdges.entries()) {
+      if (edges) {
+        effInputs.set(pid, (effInputs.get(pid) || 0) | edges);
+      }
+    }
+    remotePendingEdges.clear();
+
+    stepRaceSimulation(raceState, currentTrack, effInputs, FIXED_DT, computeBotInput);
     simAccumulator -= FIXED_DT;
     steps++;
   }
@@ -1578,11 +1725,15 @@ function stepHostFrame(dt, now) {
 function stepClientFrame(dt, now) {
   if (!raceState) return;
   const localMask = getLocalInputMask();
+  const risingEdges = (localMask & ~prevLocalMask) & EDGE_BITS_MASK;
+  localPendingEdges |= risingEdges;
+  prevLocalMask = localMask;
 
-  // Send input immediately on change + heartbeat every 50ms
-  if (localMask !== lastSentMask || now - lastInputSendTime >= 50) {
-    net.sendToHost({ t: 'input', seq: ++inputSeq, m: localMask });
+  // Send input immediately on any change or latched pulse + heartbeat every 50ms
+  if (localMask !== lastSentMask || localPendingEdges !== 0 || now - lastInputSendTime >= 50) {
+    net.sendToHost({ t: 'input', seq: ++inputSeq, m: localMask, e: localPendingEdges });
     lastSentMask = localMask;
+    localPendingEdges = 0;
     lastInputSendTime = now;
   }
 
@@ -1591,12 +1742,15 @@ function stepClientFrame(dt, now) {
   const isRacing = raceState.phase === 'racing';
 
   if (me && !isSpectator && !me.finished) {
+    const wasDrifting = me.drifting;
+    const wasWheelie = me.wheelieTimer > 0;
+    const effMask = localMask | risingEdges;
     simAccumulator = Math.min(0.1, simAccumulator + dt);
     let steps = 0;
     while (simAccumulator >= FIXED_DT && steps < 4) {
       stepRacerMovement(
         me,
-        localMask,
+        steps === 0 ? effMask : localMask,
         currentTrack,
         FIXED_DT,
         isRacing,
@@ -1606,6 +1760,14 @@ function stepClientFrame(dt, now) {
       );
       simAccumulator -= FIXED_DT;
       steps++;
+    }
+    if (!wasDrifting && me.drifting) {
+      localDriftGraceUntil = now + 220;
+    } else if (wasDrifting && !me.drifting) {
+      localDriftGraceUntil = now + 220;
+    }
+    if (!wasWheelie && me.wheelieTimer > 0) {
+      localWheelieGraceUntil = now + 220;
     }
   }
 
@@ -1630,8 +1792,8 @@ function stepClientFrame(dt, now) {
 
   // Extrapolate missiles visually between snapshots
   for (const m of raceState.missiles) {
-    m.x += Math.cos(m.angle) * 820 * dt;
-    m.y += Math.sin(m.angle) * 820 * dt;
+    m.x += Math.cos(m.angle) * 780 * dt;
+    m.y += Math.sin(m.angle) * 780 * dt;
   }
 }
 
@@ -1664,23 +1826,47 @@ function updateHUD(dt) {
   $('hud-lap').textContent = `${dispLap}/${raceState.totalLaps}`;
   $('hud-timer').textContent = formatTime(raceState.raceTimer);
 
-  // 3. Starting Lights
+  // 3. Starting Lights + Launch Rev Sweet-Spot Bar
+  const lightsWrap = $('start-lights-wrap');
   const lightsEl = $('start-lights');
   if (raceState.phase === 'countdown') {
-    lightsEl.classList.remove('hidden');
+    lightsWrap.classList.remove('hidden');
     const litCount = Math.min(5, Math.max(0, Math.floor((3.6 - raceState.countdown) / 0.62)));
     const lamps = lightsEl.children;
     for (let i = 0; i < lamps.length; i++) {
       lamps[i].classList.toggle('lit', i < litCount);
     }
+    if (focus) {
+      const revEl = $('launch-rev-fill');
+      revEl.style.width = `${Math.round(focus.revMeter * 100)}%`;
+      revEl.style.background =
+        focus.revMeter >= 0.38 && focus.revMeter <= 0.93
+          ? '#22c55e'
+          : focus.revMeter > 0.93
+          ? '#ef233c'
+          : '#38bdf8';
+    }
   } else {
-    lightsEl.classList.add('hidden');
+    lightsWrap.classList.add('hidden');
   }
 
-  // 4. Wrong Way & Finish Countdown
+  // 4. Incoming Urgent Mail Missile Alert, Wrong Way & Finish Countdown
+  const incomingMissile =
+    focus && !focus.finished && raceState.missiles.some((m) => m.targetId === focus.id);
+  $('hud-missile-warn').classList.toggle('hidden', !incomingMissile);
+  if (incomingMissile) {
+    missileWarnTimer -= dt;
+    if (missileWarnTimer <= 0) {
+      sound.playMissileWarn();
+      missileWarnTimer = 0.55;
+    }
+  } else {
+    missileWarnTimer = 0;
+  }
+
   $('hud-wrong-way').classList.toggle('hidden', !(focus && focus.wrongWay));
   const fcEl = $('hud-finish-timer');
-  if (raceState.finishCountdown !== null && raceState.phase === 'racing') {
+  if (raceState.finishCountdown !== null && raceState.phase === 'racing' && raceState.postFinishTimer === null) {
     fcEl.classList.remove('hidden');
     fcEl.textContent = `Bandiera a scacchi tra ${Math.ceil(raceState.finishCountdown)}s...`;
   } else {

@@ -423,8 +423,8 @@ function buildTrack(def) {
   track.getGridSlot = (slotIndex) => {
     const row = Math.floor(slotIndex / 2);
     const col = slotIndex % 2; // 0 = left/inside, 1 = right/outside
-    const backDist = 66 + row * 68 + col * 24;
-    const lat = col === 0 ? -34 : 34;
+    const backDist = 66 + row * 78 + col * 28;
+    const lat = col === 0 ? -38 : 38;
     const sample = track.sampleAtS(totalLength - backDist, lat);
     return {
       x: sample.x,

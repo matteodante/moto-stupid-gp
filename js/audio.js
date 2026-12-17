@@ -236,6 +236,15 @@ class SoundEngine {
     notes.forEach((n, i) => this.playTone(n, 0.11, 'sine', 0.24, null, i * 0.12));
   }
 
+  playMissileWarn() {
+    this.playTone(1120, 0.08, 'square', 0.12);
+    this.playTone(1480, 0.08, 'square', 0.12, null, 0.1);
+  }
+
+  playResetSwoosh() {
+    this.playTone(320, 0.18, 'triangle', 0.18, 720);
+  }
+
   playHorn(vehicleId = 'motogp') {
     const veh = getVehicleById(vehicleId);
     const kind = veh.hornType;

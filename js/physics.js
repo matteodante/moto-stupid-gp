@@ -69,6 +69,7 @@ export function createRacer(entry, slotIndex, track) {
     revMeter: 0, // during countdown for holeshot launch
     hornCooldown: 0,
     padCooldown: 0,
+    resetCooldown: 0,
 
     // Items
     item: null,
@@ -98,6 +99,7 @@ export function createRaceState(track, gridEntries, config) {
     lastLightCount: 0,
     raceTimer: 0,
     finishCountdown: null, // starts ticking after 1st finishes
+    postFinishTimer: null, // brief celebration coast before Podium
     totalLaps: config.laps || track.defaultLaps,
     itemsEnabled: config.itemsEnabled !== false,
     trackId: track.id,
@@ -159,11 +161,14 @@ export function stepRacerMovement(racer, mask, track, dt, isRacing, totalLaps, r
   const driftBtn = !!(mask & INPUT_BITS.DRIFT);
   const itemBtn = !!(mask & INPUT_BITS.ITEM);
   const hornBtn = !!(mask & INPUT_BITS.HORN);
+  const resetBtn = !!(mask & INPUT_BITS.RESET);
 
   const prevItemBtn = !!(racer.prevInputMask & INPUT_BITS.ITEM);
   const prevHornBtn = !!(racer.prevInputMask & INPUT_BITS.HORN);
+  const prevResetBtn = !!(racer.prevInputMask & INPUT_BITS.RESET);
   const itemPressed = itemBtn && !prevItemBtn;
   const hornPressed = hornBtn && !prevHornBtn;
+  const resetPressed = resetBtn && !prevResetBtn;
   racer.prevInputMask = mask;
 
   // Timers
@@ -175,6 +180,7 @@ export function stepRacerMovement(racer, mask, track, dt, isRacing, totalLaps, r
   if (racer.slowTimer > 0) racer.slowTimer = Math.max(0, racer.slowTimer - dt);
   if (racer.hornCooldown > 0) racer.hornCooldown = Math.max(0, racer.hornCooldown - dt);
   if (racer.padCooldown > 0) racer.padCooldown = Math.max(0, racer.padCooldown - dt);
+  if (racer.resetCooldown > 0) racer.resetCooldown = Math.max(0, racer.resetCooldown - dt);
   if (racer.bubbleTimer > 0) {
     racer.bubbleTimer = Math.max(0, racer.bubbleTimer - dt);
     if (racer.bubbleTimer === 0) racer.bubbleText = '';
@@ -192,13 +198,37 @@ export function stepRacerMovement(racer, mask, track, dt, isRacing, totalLaps, r
   // During countdown: stay locked on grid, build holeshot rev meter
   if (!isRacing) {
     if (up) {
-      racer.revMeter = Math.min(1, racer.revMeter + dt * 1.4);
+      racer.revMeter = Math.min(1, racer.revMeter + dt * 0.72);
     } else {
-      racer.revMeter = Math.max(0, racer.revMeter - dt * 1.8);
+      racer.revMeter = Math.max(0, racer.revMeter - dt * 1.15);
     }
     racer.speed = 0;
     racer.vx = 0;
     racer.vy = 0;
+    return { itemUsed: false };
+  }
+
+  // Quick Unstuck / Straighten Bike (R key or tapping Wrong Way banner)
+  if (resetPressed && racer.resetCooldown <= 0 && !racer.finished) {
+    const pNow = track.projectPoint(racer.x, racer.y, racer.trackIdx);
+    racer.x = pNow.cx;
+    racer.y = pNow.cy;
+    racer.lat = 0;
+    racer.surface = 'asphalt';
+    racer.angle = Math.atan2(pNow.ty, pNow.tx);
+    racer.vx = pNow.tx * 90;
+    racer.vy = pNow.ty * 90;
+    racer.speed = 90;
+    racer.spinTimer = 0;
+    racer.spinAngle = 0;
+    racer.drifting = false;
+    racer.driftCharge = 0;
+    racer.wrongWay = false;
+    racer.invulnTimer = 0.85;
+    racer.resetCooldown = 2.5;
+    racer.bubbleText = 'RADDRIZZATO! 🔧';
+    racer.bubbleTimer = 1.1;
+    if (onEvent) onEvent({ type: 'reset_bike', id: racer.id, x: racer.x, y: racer.y });
     return { itemUsed: false };
   }
 
@@ -278,8 +308,9 @@ export function stepRacerMovement(racer, mask, track, dt, isRacing, totalLaps, r
       racer.driftCharge = 0;
     }
 
-    // Steering authority
-    const speedFactor = Math.min(1, Math.abs(vFwd) / 140);
+    // Steering authority (keep minimum responsiveness at low speed so players never get stuck!)
+    const minSteerAuth = up || down ? 0.42 : 0.16;
+    const speedFactor = Math.max(minSteerAuth, Math.min(1, Math.abs(vFwd) / 135));
     const reverseSign = vFwd < -20 ? -1 : 1;
     let turnRate = veh.turnRate;
     let effectiveSteer = steerInput;
@@ -357,20 +388,31 @@ export function stepRacerMovement(racer, mask, track, dt, isRacing, totalLaps, r
     racer.x = proj.cx + proj.nx * sign * maxLat;
     racer.y = proj.cy + proj.ny * sign * maxLat;
 
-    // Bounce inward & scrub some speed
+    // Bounce inward & slide smoothly along wall (never get stuck nose-first!)
     const outVel = (racer.vx * proj.nx + racer.vy * proj.ny) * sign;
     if (outVel > 0) {
-      const restitution = track.isStreet ? 0.55 : 0.35;
+      const restitution = track.isStreet ? 0.42 : 0.28;
       racer.vx -= proj.nx * sign * outVel * (1 + restitution);
       racer.vy -= proj.ny * sign * outVel * (1 + restitution);
-      racer.vx *= 0.86;
-      racer.vy *= 0.86;
-      if (outVel > 130 && onEvent) {
+
+      // Only scrub speed heavily on hard impacts, not mild barrier grazing
+      if (outVel > 65) {
+        racer.vx *= 0.88;
+        racer.vy *= 0.88;
+        racer.drifting = false;
+        racer.driftCharge = 0;
+      }
+      if (outVel > 135 && onEvent) {
         onEvent({ type: 'wall_hit', id: racer.id, x: racer.x, y: racer.y });
       }
     }
-    racer.drifting = false;
-    racer.driftCharge = 0;
+
+    // Wall-slide assist: if pointing forward into the barrier, gently guide heading along track tangent
+    const tangentAng = Math.atan2(proj.ty, proj.tx);
+    const diffToTangent = wrapAngle(tangentAng - racer.angle);
+    if (Math.abs(diffToTangent) < Math.PI * 0.58) {
+      racer.angle = wrapAngle(racer.angle + diffToTangent * Math.min(1, dt * 6.5));
+    }
   }
 
   racer.trackIdx = proj.idx;
@@ -529,22 +571,19 @@ function activateItem(state, racer, track, emit) {
     }
   } else if (item === 'mail') {
     // Launch homing Urgent Mail missile targeting the racer directly ahead in standings
-    const sorted = [...state.racers].sort((a, b) => a.position - b.position);
-    let target = null;
-    if (racer.position > 1) {
-      target = sorted[racer.position - 2] || null;
-    } else {
-      target = sorted[1] || null;
-    }
+    // (if shooter is already 1st, launch forward down the track without weird U-turn!)
+    const sorted = [...state.racers].filter((r) => !r.finished).sort((a, b) => a.position - b.position);
+    const myIdx = sorted.findIndex((r) => r.id === racer.id);
+    const target = myIdx > 0 ? sorted[myIdx - 1] : null;
     const proj = track.projectPoint(racer.x, racer.y, racer.trackIdx);
+    const launchAngle = Math.atan2(proj.ty, proj.tx);
     state.missiles.push({
       id: state.nextEntityId++,
-      x: racer.x + Math.cos(racer.angle) * 28,
-      y: racer.y + Math.sin(racer.angle) * 28,
-      angle: racer.angle,
-      speed: 820,
-      s: proj.s + 28,
-      lat: proj.lat,
+      x: racer.x + Math.cos(launchAngle) * 28,
+      y: racer.y + Math.sin(launchAngle) * 28,
+      angle: launchAngle,
+      speed: 780,
+      trackIdx: proj.idx,
       ownerId: racer.id,
       targetId: target ? target.id : null,
       ttl: 8.5,
@@ -593,13 +632,13 @@ export function stepRaceSimulation(state, track, inputsById, dt, botInputFn) {
       state.phase = 'racing';
       state.countdown = 0;
       emit({ type: 'go' });
-      // Grant holeshot boost if revving nicely!
+      // Grant holeshot boost if revving cleanly in the green sweet-spot (0.38..0.93)!
       for (const r of state.racers) {
-        if (r.revMeter > 0.55) {
-          r.boostTimer = 0.55;
-          r.boostPower = 1.0;
+        if (r.revMeter >= 0.38 && r.revMeter <= 0.93) {
+          r.boostTimer = 0.65;
+          r.boostPower = 1.1;
           r.bubbleText = 'PARTENZA RAZZO!';
-          r.bubbleTimer = 1.1;
+          r.bubbleTimer = 1.2;
           emit({ type: 'holeshot', id: r.id });
         }
         r.revMeter = 0;
@@ -803,7 +842,7 @@ export function stepRaceSimulation(state, track, inputsById, dt, botInputFn) {
     if (consumed) state.traps.splice(i, 1);
   }
 
-  // Step Urgent Mail Homing Missiles
+  // Step Urgent Mail Homing Missiles (accurate track-hugging + smart lock-on!)
   for (let i = state.missiles.length - 1; i >= 0; i--) {
     const m = state.missiles[i];
     m.ttl -= dt;
@@ -812,28 +851,31 @@ export function stepRaceSimulation(state, track, inputsById, dt, botInputFn) {
       continue;
     }
 
+    const mProj = track.projectPoint(m.x, m.y, m.trackIdx ?? -1);
+    m.trackIdx = mProj.idx;
+
     const target = state.racers.find((r) => r.id === m.targetId && !r.finished);
     let desiredAngle = m.angle;
 
     if (target) {
       const distToTarget = Math.hypot(target.x - m.x, target.y - m.y);
-      if (distToTarget < 340) {
+      // Forward spline distance to target so missile never cuts backward across hairpins!
+      const du = ((target.u - mProj.u) % 1 + 1) % 1;
+      if (distToTarget < 245 && (du < 0.14 || du > 0.96)) {
         // Direct lock-on homing!
         desiredAngle = Math.atan2(target.y - m.y, target.x - m.x);
       } else {
-        // Follow track spline ahead
-        m.s = (m.s + m.speed * dt) % track.totalLength;
-        const ahead = track.sampleAtS(m.s + 110, 0);
+        // Follow track spline ahead cleanly
+        const ahead = track.sampleAtS(mProj.s + 135, 0);
         desiredAngle = Math.atan2(ahead.y - m.y, ahead.x - m.x);
       }
     } else {
-      m.s = (m.s + m.speed * dt) % track.totalLength;
-      const ahead = track.sampleAtS(m.s + 110, 0);
+      const ahead = track.sampleAtS(mProj.s + 135, 0);
       desiredAngle = Math.atan2(ahead.y - m.y, ahead.x - m.x);
     }
 
     const diff = wrapAngle(desiredAngle - m.angle);
-    m.angle = wrapAngle(m.angle + Math.max(-7.5 * dt, Math.min(7.5 * dt, diff)));
+    m.angle = wrapAngle(m.angle + Math.max(-8.2 * dt, Math.min(8.2 * dt, diff)));
     m.x += Math.cos(m.angle) * m.speed * dt;
     m.y += Math.sin(m.angle) * m.speed * dt;
 
@@ -875,7 +917,7 @@ export function stepRaceSimulation(state, track, inputsById, dt, botInputFn) {
     r.position = idx + 1;
   });
 
-  // Check overall race finish condition
+  // Check overall race finish condition (with 2.2s celebration coast past the checkered flag!)
   if (state.phase === 'racing') {
     const humans = state.racers.filter((r) => !r.isBot);
     const allHumansFinished = humans.length > 0 ? humans.every((r) => r.finished) : false;
@@ -889,16 +931,26 @@ export function stepRaceSimulation(state, track, inputsById, dt, botInputFn) {
       state.finishCountdown = Math.max(0, state.finishCountdown - dt);
     }
 
-    if (allFinished || allHumansFinished || (state.finishCountdown !== null && state.finishCountdown <= 0)) {
-      // Assign synthetic finish times to unfinished racers preserving current ranking
-      ranked.forEach((r, idx) => {
-        if (!r.finished) {
-          r.finished = true;
-          r.finishTime = state.raceTimer + 0.5 + idx * 0.4;
+    const readyToEnd =
+      allFinished || allHumansFinished || (state.finishCountdown !== null && state.finishCountdown <= 0);
+
+    if (readyToEnd) {
+      if (state.postFinishTimer === null) {
+        // Assign final times to any remaining racers and coast for 2.2s celebration!
+        ranked.forEach((r, idx) => {
+          if (!r.finished) {
+            r.finished = true;
+            r.finishTime = state.raceTimer + 0.5 + idx * 0.4;
+          }
+        });
+        state.postFinishTimer = 2.2;
+      } else {
+        state.postFinishTimer -= dt;
+        if (state.postFinishTimer <= 0) {
+          state.phase = 'finished';
+          emit({ type: 'race_complete' });
         }
-      });
-      state.phase = 'finished';
-      emit({ type: 'race_complete' });
+      }
     }
   }
 }
@@ -939,6 +991,8 @@ export function packSnapshot(state) {
       Math.round(r.bubbleTimer * 10) / 10,
       r.bestLapTime !== null ? Math.round(r.bestLapTime * 100) / 100 : null,
       r.checkpoint,
+      r.surface === 'gravel' ? 2 : r.surface === 'curb' ? 1 : 0,
+      r.wrongWay ? 1 : 0,
     ]),
     tr: state.traps.map((tr) => [tr.id, tr.type, Math.round(tr.x), Math.round(tr.y), tr.radius]),
     ms: state.missiles.map((m) => [
@@ -946,6 +1000,7 @@ export function packSnapshot(state) {
       Math.round(m.x),
       Math.round(m.y),
       Math.round(m.angle * 100) / 100,
+      m.targetId || '',
     ]),
     bx: state.itemBoxes.map((b) => (b.cooldown > 0 ? 0 : 1)),
     ev: events,

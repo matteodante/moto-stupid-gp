@@ -75,6 +75,18 @@ export class RaceRenderer {
     }
   }
 
+  spawnConfetti(x, y) {
+    const colors = ['#ef233c', '#ffbe0b', '#00f5d4', '#0096ff', '#ff4d94', '#ffffff'];
+    this.spawnParticles(x, y, 42, {
+      speed: 230,
+      size: 6,
+      life: 1.35,
+      color: colors,
+      drag: 1.8,
+      jitter: 20,
+    });
+  }
+
   addSkidmark(x1, y1, x2, y2, alpha = 0.24, width = 5) {
     if (!this.trackCtx) return;
     const ctx = this.trackCtx;
@@ -746,9 +758,10 @@ export class RaceRenderer {
     ctx.globalAlpha = 1;
 
     // 5. Draw Racers (sorted slightly by y for clean overlap)
+    const targetedIds = new Set(state.missiles.map((m) => m.targetId).filter(Boolean));
     const sortedDraw = [...state.racers].sort((a, b) => a.y - b.y);
     for (const r of sortedDraw) {
-      this.drawRacer(ctx, r, r.id === focusId);
+      this.drawRacer(ctx, r, r.id === focusId, targetedIds.has(r.id));
     }
 
     // 6. Draw Urgent Mail Homing Missiles
@@ -759,9 +772,17 @@ export class RaceRenderer {
     // 7. Draw Start/Finish Overhead Gantry (over bikes!)
     this.drawStartGantry(ctx, this.track);
 
-    // 8. Draw Floating Nameplates & Comic Speech Bubbles on top
+    // 8. Draw Floating Nameplates & Comic Speech Bubbles on top (with smart overlap staggering!)
+    const placedLabels = [];
     for (const r of sortedDraw) {
-      this.drawRacerOverlay(ctx, r, r.id === focusId);
+      let yLift = 0;
+      for (const prev of placedLabels) {
+        if (Math.abs(r.x - prev.x) < 105 && Math.abs((r.y - 32 - yLift) - prev.y) < 20) {
+          yLift += 21;
+        }
+      }
+      placedLabels.push({ x: r.x, y: r.y - 32 - yLift });
+      this.drawRacerOverlay(ctx, r, r.id === focusId, yLift);
     }
 
     ctx.restore();
@@ -892,13 +913,30 @@ export class RaceRenderer {
     ctx.restore();
   }
 
-  drawRacer(ctx, r, isLocal) {
+  drawRacer(ctx, r, isLocal, isTargeted = false) {
     const col = getColorById(r.color);
     const lean = r.lean || 0;
     const isWheelie = r.wheelieTimer > 0;
 
     ctx.save();
     ctx.translate(r.x, r.y);
+
+    // Pulsing red lock-on reticle when an Urgent Mail missile is homing in!
+    if (isTargeted) {
+      const pulse = 1 + Math.sin(this.time * 20) * 0.14;
+      const rr = 30 * pulse;
+      ctx.save();
+      ctx.rotate(this.time * 3);
+      ctx.strokeStyle = '#ff1e38';
+      ctx.lineWidth = 3;
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, rr, a + 0.18, a + Math.PI / 2 - 0.18);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Slipstream aura ring
     if (r.slipstream > 0.35) {
@@ -1316,7 +1354,7 @@ export class RaceRenderer {
     ctx.stroke();
   }
 
-  drawRacerOverlay(ctx, r, isLocal) {
+  drawRacerOverlay(ctx, r, isLocal, yLift = 0) {
     const col = getColorById(r.color);
     ctx.save();
     ctx.translate(r.x, r.y);
@@ -1326,7 +1364,7 @@ export class RaceRenderer {
     ctx.font = isLocal ? '800 12px system-ui, sans-serif' : '700 11px system-ui, sans-serif';
     const tw = ctx.measureText(label).width;
     const bw = tw + 14;
-    const by = -32;
+    const by = -32 - yLift;
 
     ctx.fillStyle = isLocal ? 'rgba(20, 25, 38, 0.88)' : 'rgba(20, 25, 38, 0.72)';
     ctx.beginPath();
@@ -1348,7 +1386,7 @@ export class RaceRenderer {
       ctx.globalAlpha = alpha;
       ctx.font = '900 12px system-ui, sans-serif';
       const mw = ctx.measureText(r.bubbleText).width + 18;
-      const my = -58;
+      const my = by - 26;
 
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#141926';

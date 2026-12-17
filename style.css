@@ -438,6 +438,48 @@ button:disabled {
   gap: 2px;
 }
 
+/* Transport Selector (Relay 443 vs P2P) */
+.transport-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tr-opt {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 2px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.tr-opt small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.tr-opt.active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1e3a8a;
+}
+
+.transport-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
 /* Play Card Right */
 .play-desc {
   font-size: 14px;
@@ -1041,7 +1083,14 @@ kbd {
   border-radius: 7px;
 }
 
-/* 5 MotoGP Starting Lights */
+/* 5 MotoGP Starting Lights + Launch Helper */
+.start-lights-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
 .start-lights {
   display: flex;
   gap: 12px;
@@ -1050,6 +1099,74 @@ kbd {
   border: 3px solid #2b3245;
   border-radius: 16px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.launch-tip {
+  background: rgba(15, 20, 32, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 7px 14px;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  min-width: 265px;
+}
+
+.launch-tip strong {
+  color: var(--gold);
+}
+
+.launch-bar {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.launch-sweet {
+  position: absolute;
+  left: 38%;
+  width: 55%;
+  top: 0;
+  bottom: 0;
+  background: rgba(34, 197, 94, 0.45);
+  border-left: 2px solid #22c55e;
+  border-right: 2px solid #22c55e;
+}
+
+.launch-rev-fill {
+  position: relative;
+  height: 100%;
+  width: 0%;
+  background: #38bdf8;
+  transition: width 0.04s linear, background 0.08s;
+}
+
+.missile-warn {
+  padding: 7px 18px;
+  border-radius: 10px;
+  background: #991b1b;
+  border: 2px solid #fca5a5;
+  color: #fff;
+  font-weight: 900;
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgba(220, 38, 38, 0.55);
+  animation: blinkFast 0.3s infinite alternate;
+}
+
+.wrong-way {
+  padding: 7px 18px;
+  border-radius: 10px;
+  background: #dc2626;
+  color: #fff;
+  font-weight: 900;
+  font-size: 15px;
+  border: 2px solid #fecaca;
+  animation: blinkFast 0.45s infinite alternate;
 }
 
 .light-lamp {
@@ -1089,16 +1206,6 @@ kbd {
 @keyframes popBanner {
   from { transform: scale(0.7); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
-}
-
-.wrong-way {
-  padding: 7px 18px;
-  border-radius: 10px;
-  background: #dc2626;
-  color: #fff;
-  font-weight: 900;
-  font-size: 16px;
-  animation: blinkFast 0.45s infinite alternate;
 }
 
 @keyframes blinkFast {

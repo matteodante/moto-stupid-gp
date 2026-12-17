@@ -12,6 +12,7 @@ export const INPUT_BITS = {
   DRIFT: 1 << 4,
   ITEM: 1 << 5,
   HORN: 1 << 6,
+  RESET: 1 << 7,
 };
 
 export const VEHICLES = [

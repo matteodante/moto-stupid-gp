@@ -12,8 +12,8 @@
     <div class="home-shell">
       <header class="hero-header">
         <div class="hero-badges">
-          <span class="badge-pill badge-red">🏁 MULTIPLAYER P2P</span>
-          <span class="badge-pill badge-gold">2–6 COLLEGHI · ZERO SERVER</span>
+          <span class="badge-pill badge-red">☁️ MULTIPLAYER HTTPS 443</span>
+          <span class="badge-pill badge-gold">2–6 COLLEGHI · ANTI-FIREWALL</span>
           <button id="btn-home-boss" class="badge-pill badge-ghost" title="Tasto Panico: Finto Excel (ESC)">📊 ESC = Finto Excel</button>
         </div>
         <h1 class="game-title">
@@ -49,6 +49,11 @@
             Ognuno gioca dal <strong>proprio PC o telefono</strong>. Crea una stanza e incolla il link nella chat dell'ufficio!
           </p>
 
+          <div class="transport-toggle" title="Relay HTTPS usa solo porta 443: funziona anche dietro firewall aziendali!">
+            <button id="btn-tr-relay" class="tr-opt active" type="button">☁️ Relay HTTPS 443 <small>(Ufficio OK)</small></button>
+            <button id="btn-tr-p2p" class="tr-opt" type="button">⚡ P2P Diretto <small>(LAN/Casa)</small></button>
+          </div>
+
           <button id="btn-create-room" class="btn-primary btn-xl" type="button">
             <span class="btn-ico">🏁</span>
             <span>
@@ -69,7 +74,7 @@
           <div class="divider"><span>vuoi provare subito?</span></div>
 
           <button id="btn-play-solo" class="btn-outline btn-lg" type="button">
-            🤖 Gara Veloce Solo vs 5 Bot d'Ufficio
+            🤖 Gioca Solo vs Bot (Scegli Circuito)
           </button>
 
           <div class="controls-legend">
@@ -77,8 +82,8 @@
             <div class="legend-grid">
               <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o <kbd>↑↓←→</kbd> Guida</div>
               <div><kbd>SHIFT</kbd> Piega &amp; Derapa (Turbo!)</div>
-              <div><kbd>SPAZIO</kbd> Usa Oggetto / Impenna</div>
-              <div><kbd>H</kbd> Clacson · <kbd>ESC</kbd> Finto Excel</div>
+              <div><kbd>SPAZIO</kbd> Oggetto / Impenna</div>
+              <div><kbd>H</kbd> Clacson · <kbd>R</kbd> Raddrizza · <kbd>ESC</kbd> Excel</div>
             </div>
           </div>
         </div>
@@ -96,6 +101,7 @@
             <span class="rc-label">STANZA</span>
             <strong id="lobby-room-code">----</strong>
           </div>
+          <span id="lobby-transport-badge" class="transport-badge">☁️ HTTPS 443</span>
           <button id="btn-copy-link" class="btn-copy" type="button">📋 Copia Link Invito</button>
         </div>
         <div class="lobby-top-actions">
@@ -216,17 +222,27 @@
           <div id="hud-champ-pill" class="champ-pill hidden">GARA 1/4</div>
         </div>
 
-        <!-- 5 Red MotoGP Starting Lights -->
-        <div id="start-lights" class="start-lights hidden">
-          <div class="light-lamp"></div>
-          <div class="light-lamp"></div>
-          <div class="light-lamp"></div>
-          <div class="light-lamp"></div>
-          <div class="light-lamp"></div>
+        <!-- 5 Red MotoGP Starting Lights + Launch Tip -->
+        <div id="start-lights-wrap" class="start-lights-wrap hidden">
+          <div id="start-lights" class="start-lights">
+            <div class="light-lamp"></div>
+            <div class="light-lamp"></div>
+            <div class="light-lamp"></div>
+            <div class="light-lamp"></div>
+            <div class="light-lamp"></div>
+          </div>
+          <div class="launch-tip">
+            <span>🔥 Tieni GAS al 3°–4° semaforo per <strong>PARTENZA RAZZO</strong></span>
+            <div class="launch-bar">
+              <div class="launch-sweet"></div>
+              <div id="launch-rev-fill" class="launch-rev-fill"></div>
+            </div>
+          </div>
         </div>
 
         <div id="hud-banner" class="hud-banner hidden">VIA!!</div>
-        <div id="hud-wrong-way" class="wrong-way hidden">⚠️ CONTRARIO! GIRA!</div>
+        <div id="hud-missile-warn" class="missile-warn hidden">⚠️ 📧 MAIL URGENTE IN ARRIVO!</div>
+        <button id="hud-wrong-way" class="wrong-way hidden" type="button">⚠️ CONTRARIO! GIRA (o premi R)</button>
         <div id="hud-finish-timer" class="finish-countdown hidden">Fine gara in 10s...</div>
       </div>
 
@@ -276,7 +292,7 @@
           </div>
         </div>
         <div class="tele-hints">
-          <kbd>SHIFT</kbd> Derapa · <kbd>SPAZIO</kbd> Oggetto/Impenna · <kbd>H</kbd> Clacson
+          <kbd>SHIFT</kbd> Derapa · <kbd>SPAZIO</kbd> Oggetto/Impenna · <kbd>H</kbd> Clacson · <kbd>R</kbd> Raddrizza
         </div>
       </div>
 
@@ -304,6 +320,7 @@
         <div class="touch-left">
           <button class="touch-btn" data-bit="left">◀</button>
           <button class="touch-btn" data-bit="right">▶</button>
+          <button class="touch-btn touch-sm" data-bit="down">FRENO</button>
         </div>
         <div class="touch-right">
           <button class="touch-btn touch-sm" data-bit="horn">📯</button>
