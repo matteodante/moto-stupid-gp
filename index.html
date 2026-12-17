@@ -2,7 +2,11 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#141926" />
   <title>Moto Stupid GP — Gran Premio della Pausa Caffè</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
@@ -65,7 +69,7 @@
           <div class="divider"><span>oppure entra dai colleghi</span></div>
 
           <div class="join-box">
-            <input id="input-room-code" type="text" maxlength="6" placeholder="CODICE (es. K7M4)" autocomplete="off" />
+            <input id="input-room-code" type="text" maxlength="6" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="CODICE (es. K7M4)" autocomplete="off" />
             <button id="btn-join-room" class="btn-secondary" type="button">Entra →</button>
           </div>
 
@@ -102,7 +106,8 @@
             <strong id="lobby-room-code">----</strong>
           </div>
           <span id="lobby-transport-badge" class="transport-badge">☁️ HTTPS 443</span>
-          <button id="btn-copy-link" class="btn-copy" type="button">📋 Copia Link Invito</button>
+          <button id="btn-show-qr" class="btn-qr" type="button">📱 QR Code</button>
+          <button id="btn-copy-link" class="btn-copy" type="button">📤 Condividi Link</button>
         </div>
         <div class="lobby-top-actions">
           <button id="btn-lobby-boss" class="btn-mini" type="button">📊 Excel (ESC)</button>
@@ -199,13 +204,18 @@
 
     <!-- HUD Overlay -->
     <div class="hud-layer">
-      <!-- Top Left: MotoGP Broadcast Tower -->
+      <!-- Top Left: MotoGP Broadcast Tower (Desktop) & Compact Rank Badge (Mobile) -->
       <div class="hud-tower">
         <div class="tower-head">
           <span class="tower-tag">GP LIVE</span>
           <span id="hud-track-short">MUGELLINO</span>
         </div>
         <div id="hud-standings" class="tower-rows"></div>
+      </div>
+
+      <div id="hud-mobile-pos" class="mobile-pos-badge">
+        <strong id="hud-mobile-rank">1°</strong>
+        <span id="hud-mobile-total">/6</span>
       </div>
 
       <!-- Top Center: Lap, Timer, Lights, Banners -->
@@ -315,18 +325,48 @@
         <button id="btn-spec-next" class="btn-mini" type="button">Cambia Pilota →</button>
       </div>
 
-      <!-- Touch Controls for Mobile Colleagues -->
+      <!-- Subtle dismissible portrait rotate hint (mobile portrait only) -->
+      <div id="portrait-tip" class="portrait-tip">
+        <span>🔄 Ruota in orizzontale per guidare meglio!</span>
+        <button id="btn-dismiss-portrait" type="button" aria-label="Chiudi">✕</button>
+      </div>
+
+      <!-- Compact Mobile Speed + Drift Strip -->
+      <div id="hud-mobile-tele" class="mobile-tele">
+        <div class="mtele-spd"><strong id="hud-mspeed">0</strong> <span>KM/H</span></div>
+        <div class="mtele-bar"><div id="hud-mdrift-fill" class="mtele-fill"></div></div>
+        <button id="btn-autogas" class="autogas-pill active" type="button">AUTO-GAS: ON</button>
+      </div>
+
+      <!-- Pro Mobile Touch Controls (Auto-Gas + Drag-to-Steer + Dynamic Item!) -->
       <div id="touch-controls" class="touch-controls">
-        <div class="touch-left">
-          <button class="touch-btn" data-bit="left">◀</button>
-          <button class="touch-btn" data-bit="right">▶</button>
-          <button class="touch-btn touch-sm" data-bit="down">FRENO</button>
+        <div class="touch-left-zone">
+          <div class="touch-sub-row">
+            <button class="touch-chip" data-bit="down" type="button">🛑 FRENO</button>
+            <button class="touch-chip" data-bit="reset" type="button">🔧 R</button>
+          </div>
+          <div id="steer-pad" class="steer-pad" aria-label="Sterzo">
+            <div class="steer-half" data-steer="left">◀</div>
+            <div class="steer-divider"></div>
+            <div class="steer-half" data-steer="right">▶</div>
+          </div>
         </div>
-        <div class="touch-right">
-          <button class="touch-btn touch-sm" data-bit="horn">📯</button>
-          <button class="touch-btn touch-item" data-bit="item">⚡</button>
-          <button class="touch-btn touch-drift" data-bit="drift">DRIFT</button>
-          <button class="touch-btn touch-gas" data-bit="up">GAS</button>
+
+        <div class="touch-right-zone">
+          <div class="touch-sub-row touch-sub-right">
+            <button class="touch-chip" data-bit="horn" type="button">📯 CLACSON</button>
+            <button id="btn-touch-gas" class="touch-chip touch-gas-manual hidden" data-bit="up" type="button">🚀 GAS</button>
+          </div>
+          <div class="touch-action-row">
+            <button id="btn-touch-item" class="touch-pad touch-item-pad" data-bit="item" type="button">
+              <span id="touch-item-icon" class="tp-ico">⚡</span>
+              <span id="touch-item-lbl" class="tp-lbl">IMPENNA</span>
+            </button>
+            <button id="btn-touch-drift" class="touch-pad touch-drift-pad" data-bit="drift" type="button">
+              <span class="tp-ico">🔥</span>
+              <span class="tp-lbl">DERAPA</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -421,6 +461,22 @@
         <span class="sheet-tab">Pianificazione_HR</span>
       </div>
       <div class="excel-hint">Pronto · Media: € 48.290,40 · Conteggio: 24 · (Premi ESC per chiudere)</div>
+    </div>
+  </div>
+
+  <!-- ==================== QR CODE INVITE MODAL (MOBILE FRIENDLY) ==================== -->
+  <div id="qr-modal" class="qr-modal hidden" role="dialog" aria-modal="true">
+    <div class="qr-card">
+      <div class="qr-head">
+        <h3>📱 Scansiona per Entrare</h3>
+        <button id="btn-close-qr" class="btn-mini" type="button">✕</button>
+      </div>
+      <p class="qr-desc">Fai inquadrare questo QR ai colleghi con la fotocamera del telefono!</p>
+      <div class="qr-canvas-wrap">
+        <canvas id="qr-canvas"></canvas>
+      </div>
+      <div class="qr-code-big">STANZA: <strong id="qr-room-code">----</strong></div>
+      <button id="btn-qr-share" class="btn-primary" type="button">📤 Condividi su WhatsApp / Chat</button>
     </div>
   </div>
 

@@ -10,7 +10,15 @@ Gioco multiplayer di corse MotoGP demenziali da browser per **2–6 colleghi d'u
 
 Di default il multiplayer usa un **Relay WebSocket HTTPS sulla porta 443** (zero P2P, zero UDP, zero WebRTC bloccato dai firewall d'ufficio!) con fallback automatico su più broker. Per partite su rete domestica/LAN è comunque disponibile anche la modalità opzionale **⚡ P2P Diretto**.
 
-## Comandi
+## Ottimizzato per Telefono (iOS & Android)
+
+Perfetto per giocarci in pausa caffè dai telefoni personali (in 4G/5G, zero traffico sulla rete aziendale!):
+- **📱 QR Code istantaneo in Lobby:** l'host mostra il QR sullo schermo, i colleghi inquadrano con la fotocamera ed entrano subito nella stanza (oppure **📤 Condividi Link** direttamente su WhatsApp).
+- **🤖 Auto-Gas attivo di default:** sui telefoni accelera da solo (attivabile/disattivabile al volo), così guidi comodamente con due pollici.
+- **◀ ▶ Sterzo continuo Drag-to-Steer:** fai scorrere il pollice sinistro tra sinistra e destra senza sollevare il dito.
+- **🔥 Derapa & ⚡ Oggetto dinamico** sul pollice destro + vibrazione aptica + supporto sia verticale che orizzontale.
+
+## Comandi PC / Tastiera
 
 | Tasto | Azione |
 | --- | --- |

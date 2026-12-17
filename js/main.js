@@ -30,6 +30,7 @@ import { computeBotInput, resetBotMemory } from './ai.js';
 import { sound } from './audio.js';
 import { RaceRenderer } from './renderer.js';
 import { NetworkManager } from './network.js';
+import { renderQrToCanvas } from './qr.js';
 
 // ==================== DOM HELPERS ====================
 const $ = (id) => document.getElementById(id);
@@ -100,6 +101,23 @@ let spectateIdx = 0;
 
 let selectedTransport = 'relay'; // 'relay' (HTTPS 443 office-safe) | 'p2p'
 let invitedBrokerIndex = 0;
+
+// Mobile & Touch state
+let isTouchDevice =
+  window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+let autoGas = isTouchDevice; // Auto-accelerate by default on phones for effortless 2-thumb racing!
+
+function vibrate(pattern) {
+  try {
+    if (isTouchDevice && navigator.vibrate) navigator.vibrate(pattern);
+  } catch {}
+}
+
+function updateDeviceClasses() {
+  const portrait = window.innerHeight > window.innerWidth * 1.05;
+  document.body.classList.toggle('is-touch', isTouchDevice);
+  document.body.classList.toggle('is-portrait', portrait);
+}
 
 // Networking & input tracking
 const remoteInputs = new Map(); // host: playerId -> held bitmask
@@ -474,8 +492,48 @@ function initStaticUI() {
   });
   $('btn-play-solo').addEventListener('click', handlePlaySolo);
 
-  // Lobby CTA buttons
+  // Lobby CTA buttons + QR Code Invite Modal
   $('btn-copy-link').addEventListener('click', handleCopyInviteLink);
+  $('btn-show-qr').addEventListener('click', openQrModal);
+  $('btn-close-qr').addEventListener('click', closeQrModal);
+  $('btn-qr-share').addEventListener('click', handleCopyInviteLink);
+  $('qr-modal').addEventListener('click', (e) => {
+    if (e.target === $('qr-modal')) closeQrModal();
+  });
+
+  // Portrait tip dismiss + Auto-Gas toggle
+  $('btn-dismiss-portrait').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    $('portrait-tip').classList.add('dismissed');
+  });
+  const syncAutoGasUI = () => {
+    const btn = $('btn-autogas');
+    btn.classList.toggle('active', autoGas);
+    btn.textContent = autoGas ? 'AUTO-GAS: ON' : 'AUTO-GAS: OFF';
+    $('btn-touch-gas').classList.toggle('hidden', autoGas);
+  };
+  $('btn-autogas').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    autoGas = !autoGas;
+    syncAutoGasUI();
+  });
+  syncAutoGasUI();
+
+  updateDeviceClasses();
+  window.addEventListener('resize', updateDeviceClasses);
+  window.addEventListener('orientationchange', () => setTimeout(updateDeviceClasses, 120));
+  window.addEventListener(
+    'touchstart',
+    () => {
+      if (!isTouchDevice) {
+        isTouchDevice = true;
+        autoGas = true;
+        syncAutoGasUI();
+        updateDeviceClasses();
+      }
+    },
+    { passive: true, once: true }
+  );
   $('btn-leave-lobby').addEventListener('click', () => {
     net.destroy();
     enterHomeScreen();
@@ -617,7 +675,8 @@ function checkUrlRoomParam() {
   if (code) {
     const clean = code.trim().toUpperCase().slice(0, 6);
     $('input-room-code').value = clean;
-    setHomeStatus(`Invito ricevuto per la stanza ${clean}! Scegli il mezzo e clicca "Entra →".`, 'info');
+    document.body.classList.add('has-invite');
+    setHomeStatus(`Invito ricevuto per la stanza ${clean}! Clicca "Entra →" (puoi cambiare mezzo sotto o in lobby).`, 'info');
   }
 }
 
@@ -727,9 +786,37 @@ function handlePlaySolo() {
   enterLobbyScreen();
 }
 
+function getInviteUrl() {
+  return `${window.location.origin}${window.location.pathname}${net.getInviteQuery()}`;
+}
+
+function openQrModal() {
+  const url = getInviteUrl();
+  $('qr-room-code').textContent = net.roomCode;
+  renderQrToCanvas($('qr-canvas'), url, 220);
+  $('qr-modal').classList.remove('hidden');
+}
+
+function closeQrModal() {
+  $('qr-modal').classList.add('hidden');
+}
+
 function handleCopyInviteLink() {
-  const url = `${window.location.origin}${window.location.pathname}${net.getInviteQuery()}`;
+  const url = getInviteUrl();
   const btn = $('btn-copy-link');
+
+  // Use native share sheet on phones (WhatsApp / Telegram / AirDrop in 1 tap!)
+  if (isTouchDevice && navigator.share) {
+    navigator
+      .share({
+        title: 'Moto Stupid GP 🏍️',
+        text: `Entra nella mia stanza (${net.roomCode}) a Moto Stupid GP — chi arriva ultimo paga il caffè! ☕`,
+        url,
+      })
+      .catch(() => {});
+    return;
+  }
+
   const markCopied = () => {
     const old = btn.textContent;
     btn.textContent = '✅ Link copiato!';
@@ -843,6 +930,7 @@ function renderLobbyUI() {
   $('lobby-room-code').textContent = net.roomCode || 'SOLO';
   $('lobby-transport-badge').textContent = net.transportLabel;
   $('btn-copy-link').classList.toggle('hidden', net.mode === 'solo');
+  $('btn-show-qr').classList.toggle('hidden', net.mode === 'solo');
   $('lobby-role-badge').textContent =
     net.mode === 'solo' ? 'SOLO' : net.isHost ? 'HOST' : 'PILOTA';
 
@@ -1038,6 +1126,7 @@ function clientStartRace(msg, spectator = false) {
 }
 
 function enterRaceScreen(spectator, champRound, champTotal) {
+  closeQrModal();
   // Blur any focused lobby/home button so pressing SPACE in-race never triggers a button click!
   if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
@@ -1246,17 +1335,20 @@ function handleRaceEvent(ev) {
   switch (ev.type) {
     case 'light':
       sound.playLightBeep();
+      vibrate(18);
       break;
     case 'go':
       sound.playGoHorn();
       showBanner('VIA!! 🏁', 'gold', 1100);
       renderer.addShake(6);
+      vibrate(45);
       break;
     case 'holeshot':
       if (isMe) {
         sound.playBoost(3);
         showBanner('🔥 PARTENZA RAZZO!', 'gold', 1200);
         renderer.addShake(8);
+        vibrate([30, 20, 50]);
       }
       break;
     case 'horn':
@@ -1266,12 +1358,14 @@ function handleRaceEvent(ev) {
       if (isMe) {
         sound.playBoost(ev.tier);
         renderer.addShake(3 + ev.tier * 2);
+        vibrate(20 + ev.tier * 10);
       }
       break;
     case 'boost_pad':
       if (isMe) {
         sound.playBoost(2);
         renderer.addShake(5);
+        vibrate(25);
       }
       renderer.spawnParticles(ev.x, ev.y, 12, {
         color: ['#00f5d4', '#ffbe0b', '#ffffff'],
@@ -1283,6 +1377,7 @@ function handleRaceEvent(ev) {
       if (ev.a === focusId || ev.b === focusId) {
         sound.playBump();
         renderer.addShake(7);
+        vibrate(35);
       }
       renderer.spawnParticles(ev.x, ev.y, 10, {
         color: ['#ffbe0b', '#ffffff', '#ff6b00'],
@@ -1294,6 +1389,7 @@ function handleRaceEvent(ev) {
       if (isMe) {
         sound.playBump();
         renderer.addShake(5);
+        vibrate(28);
       }
       renderer.spawnParticles(ev.x, ev.y, 7, {
         color: ['#ffffff', '#ffbe0b'],
@@ -1305,6 +1401,7 @@ function handleRaceEvent(ev) {
       if (isMe) {
         sound.playSpinout();
         renderer.addShake(11);
+        vibrate([60, 30, 80]);
         showBanner(ev.cause === 'mail' ? '📧 COLPITO DA MAIL URGENTE!' : '🍌 SCIVOLATO SUL CAFFÈ!', 'red', 1400);
       }
       renderer.spawnParticles(ev.x, ev.y, 16, {
@@ -1581,8 +1678,21 @@ function getLocalInputMask() {
   if (isBossModeOpen()) return 0;
 
   let m = 0;
-  if (keysDown.has('ArrowUp') || keysDown.has('KeyW') || touchBits.has('up')) m |= INPUT_BITS.UP;
-  if (keysDown.has('ArrowDown') || keysDown.has('KeyS') || touchBits.has('down')) m |= INPUT_BITS.DOWN;
+  const downHeld = keysDown.has('ArrowDown') || keysDown.has('KeyS') || touchBits.has('down');
+  const manualUp = keysDown.has('ArrowUp') || keysDown.has('KeyW') || touchBits.has('up');
+
+  // Auto-Gas on phones: full throttle automatically while racing (unless holding FRENO),
+  // and holding DRIFT during the 5-light countdown revs the engine for Partenza Razzo!
+  const autoUp =
+    autoGas &&
+    isTouchDevice &&
+    currentScreen === 'race' &&
+    raceState &&
+    ((raceState.phase === 'racing' && !downHeld) ||
+      (raceState.phase === 'countdown' && touchBits.has('drift')));
+
+  if (manualUp || autoUp) m |= INPUT_BITS.UP;
+  if (downHeld) m |= INPUT_BITS.DOWN;
   if (keysDown.has('ArrowLeft') || keysDown.has('KeyA') || touchBits.has('left')) m |= INPUT_BITS.LEFT;
   if (keysDown.has('ArrowRight') || keysDown.has('KeyD') || touchBits.has('right')) m |= INPUT_BITS.RIGHT;
   if (
@@ -1604,7 +1714,7 @@ function getLocalInputMask() {
   if (keysDown.has('KeyH') || keysDown.has('KeyC') || touchBits.has('horn')) {
     m |= INPUT_BITS.HORN;
   }
-  if (keysDown.has('KeyR')) {
+  if (keysDown.has('KeyR') || touchBits.has('reset')) {
     m |= INPUT_BITS.RESET;
   }
   return m;
@@ -1643,24 +1753,77 @@ function setupInputListeners() {
     touchBits.clear();
   });
 
-  // Mobile Touch Buttons
-  document.querySelectorAll('.touch-btn').forEach((btn) => {
+  // Continuous Drag-to-Steer Left Thumb Pad (slide thumb left/right without lifting!)
+  const steerPad = $('steer-pad');
+  if (steerPad) {
+    const leftHalf = steerPad.querySelector('[data-steer="left"]');
+    const rightHalf = steerPad.querySelector('[data-steer="right"]');
+    let steerPointerId = null;
+
+    const applySteerX = (clientX) => {
+      const rect = steerPad.getBoundingClientRect();
+      const mid = rect.left + rect.width * 0.5;
+      const isLeft = clientX < mid;
+      touchBits.delete('left');
+      touchBits.delete('right');
+      touchBits.add(isLeft ? 'left' : 'right');
+      leftHalf.classList.toggle('active', isLeft);
+      rightHalf.classList.toggle('active', !isLeft);
+    };
+
+    const clearSteer = () => {
+      steerPointerId = null;
+      touchBits.delete('left');
+      touchBits.delete('right');
+      leftHalf.classList.remove('active');
+      rightHalf.classList.remove('active');
+    };
+
+    steerPad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sound.ensureContext();
+      steerPointerId = e.pointerId;
+      try { steerPad.setPointerCapture(e.pointerId); } catch {}
+      applySteerX(e.clientX);
+    });
+    steerPad.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== steerPointerId) return;
+      e.preventDefault();
+      applySteerX(e.clientX);
+    });
+    steerPad.addEventListener('pointerup', (e) => {
+      if (e.pointerId === steerPointerId) clearSteer();
+    });
+    steerPad.addEventListener('pointercancel', (e) => {
+      if (e.pointerId === steerPointerId) clearSteer();
+    });
+  }
+
+  // Mobile Touch Action Pads & Utility Chips (multi-touch safe with pointer capture!)
+  document.querySelectorAll('.touch-pad, .touch-chip').forEach((btn) => {
     const bit = btn.dataset.bit;
+    if (!bit) return;
+    const activePointers = new Set();
+
     const onDown = (e) => {
       e.preventDefault();
       sound.ensureContext();
+      activePointers.add(e.pointerId);
+      try { btn.setPointerCapture(e.pointerId); } catch {}
       touchBits.add(bit);
       btn.classList.add('active');
     };
     const onUp = (e) => {
       e.preventDefault();
-      touchBits.delete(bit);
-      btn.classList.remove('active');
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) {
+        touchBits.delete(bit);
+        btn.classList.remove('active');
+      }
     };
     btn.addEventListener('pointerdown', onDown);
     btn.addEventListener('pointerup', onUp);
     btn.addEventListener('pointercancel', onUp);
-    btn.addEventListener('pointerleave', onUp);
   });
 }
 
@@ -1821,16 +1984,27 @@ function updateHUD(dt) {
   }
   tower.innerHTML = html;
 
-  // 2. Lap & Stopwatch
+  // 2. Lap, Stopwatch & Mobile Compact Rank
   const dispLap = focus ? Math.min(raceState.totalLaps, Math.max(1, focus.lap)) : 1;
   $('hud-lap').textContent = `${dispLap}/${raceState.totalLaps}`;
   $('hud-timer').textContent = formatTime(raceState.raceTimer);
+  if (focus) {
+    $('hud-mobile-rank').textContent = `${focus.position}°`;
+    $('hud-mobile-total').textContent = `/${raceState.racers.length}`;
+  }
 
   // 3. Starting Lights + Launch Rev Sweet-Spot Bar
   const lightsWrap = $('start-lights-wrap');
   const lightsEl = $('start-lights');
   if (raceState.phase === 'countdown') {
     lightsWrap.classList.remove('hidden');
+    const tipSpan = lightsWrap.querySelector('.launch-tip span');
+    if (tipSpan) {
+      tipSpan.innerHTML =
+        autoGas && isTouchDevice
+          ? '🔥 Tieni <strong>DERAPA</strong> al 3°–4° semaforo per <strong>PARTENZA RAZZO</strong>'
+          : '🔥 Tieni GAS al 3°–4° semaforo per <strong>PARTENZA RAZZO</strong>';
+    }
     const litCount = Math.min(5, Math.max(0, Math.floor((3.6 - raceState.countdown) / 0.62)));
     const lamps = lightsEl.children;
     for (let i = 0; i < lamps.length; i++) {
@@ -1878,40 +2052,54 @@ function updateHUD(dt) {
     $('spec-target-name').textContent = focus.name;
   }
 
-  // 6. Item Slot
-  if (focus && raceState.itemsEnabled) {
+  // 6. Item Slot (Desktop + Dynamic Mobile Touch Pad!)
+  if (focus) {
     const slot = $('hud-item-box');
     const emojiEl = $('hud-item-emoji');
     const nameEl = $('hud-item-name');
-    if (focus.itemRouletteTimer > 0) {
+    const tPad = $('btn-touch-item');
+    const tIco = $('touch-item-icon');
+    const tLbl = $('touch-item-lbl');
+
+    if (raceState.itemsEnabled && focus.itemRouletteTimer > 0) {
       slot.classList.add('has-item');
+      tPad.classList.add('has-item');
       const idx = Math.floor(performance.now() / 75) % ITEM_KEYS.length;
       const it = ITEMS[ITEM_KEYS[idx]];
       emojiEl.textContent = it.emoji;
       nameEl.textContent = 'Sorteggio...';
+      tIco.textContent = it.emoji;
+      tLbl.textContent = '...';
       rouletteSoundTimer -= dt;
       if (rouletteSoundTimer <= 0) {
         sound.playItemTick();
         rouletteSoundTimer = 0.095;
       }
-    } else if (focus.item && ITEMS[focus.item]) {
+    } else if (raceState.itemsEnabled && focus.item && ITEMS[focus.item]) {
       const it = ITEMS[focus.item];
       slot.classList.add('has-item');
+      tPad.classList.add('has-item');
       emojiEl.textContent = it.emoji;
       nameEl.textContent = it.name;
+      tIco.textContent = it.emoji;
+      tLbl.textContent = 'USA!';
     } else {
       slot.classList.remove('has-item');
+      tPad.classList.remove('has-item');
       emojiEl.textContent = '—';
       nameEl.textContent = 'Nessun oggetto';
+      tIco.textContent = '⚡';
+      tLbl.textContent = 'IMPENNA';
     }
   }
 
-  // 7. Telemetry (Speedometer, Gear, RPM, Drift Charge & Engine Audio!)
+  // 7. Telemetry (Desktop + Mobile Speed/Drift Strip & Engine Audio!)
   if (focus) {
     const veh = getVehicleById(focus.vehicle);
     const spd = Math.hypot(focus.vx, focus.vy);
     const kmh = Math.round(spd * 0.62);
     $('hud-speed').textContent = String(kmh);
+    $('hud-mspeed').textContent = String(kmh);
 
     const norm = Math.min(1.3, spd / veh.maxSpeed);
     const gear = spd < 15 ? 'N' : String(Math.min(6, 1 + Math.floor(norm * 5.2)));
@@ -1925,23 +2113,31 @@ function updateHUD(dt) {
 
     const driftPct = Math.min(100, Math.round((focus.driftCharge / 2.0) * 100));
     const driftFill = $('hud-drift-fill');
-    driftFill.style.width = `${driftPct}%`;
+    const mDriftFill = $('hud-mdrift-fill');
+    let barPct = driftPct;
+    let barCol = '#00f5d4';
+
     if (focus.driftCharge >= 1.9) {
-      driftFill.style.background = '#ff006e';
+      barCol = '#ff006e';
       $('hud-drift-label').textContent = '🔥 MEGA TURBO PRONTO!';
     } else if (focus.driftCharge >= 1.2) {
-      driftFill.style.background = '#ff6b00';
+      barCol = '#ff6b00';
       $('hud-drift-label').textContent = '⚡ SUPER TURBO!';
     } else if (focus.driftCharge >= 0.55) {
-      driftFill.style.background = '#00f5d4';
+      barCol = '#00f5d4';
       $('hud-drift-label').textContent = '💨 MINI TURBO';
     } else if (focus.slipstream > 0.4) {
-      driftFill.style.width = `${Math.round(focus.slipstream * 100)}%`;
-      driftFill.style.background = '#00f5d4';
+      barPct = Math.round(focus.slipstream * 100);
+      barCol = '#00f5d4';
       $('hud-drift-label').textContent = '⚡ SCIA ATTIVA!';
     } else {
       $('hud-drift-label').textContent = 'TURBO DERAPATA';
     }
+
+    driftFill.style.width = `${barPct}%`;
+    driftFill.style.background = barCol;
+    mDriftFill.style.width = `${barPct}%`;
+    mDriftFill.style.background = barCol;
 
     sound.updateEngine(spd, veh.maxSpeed, focus.drifting, focus.boostTimer > 0, focus.revMeter);
   }

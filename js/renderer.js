@@ -679,9 +679,23 @@ export class RaceRenderer {
       this.camX += (targetX - this.camX) * lerp;
       this.camY += (targetY - this.camY) * lerp;
 
+      const dpr = this.dpr || 1;
+      const cssW = W / dpr;
+      const cssH = H / dpr;
+      const isPortrait = cssH > cssW * 1.1;
+      const isSmallScreen = Math.min(cssW, cssH) < 520;
+
       const spdNorm = Math.min(1.2, Math.hypot(focus.vx, focus.vy) / 490);
-      const baseScale = Math.min(W / 1200, H / 740);
-      const targetZoom = Math.max(0.68, baseScale * (1.12 - spdNorm * 0.18 - (focus.boostTimer > 0 ? 0.05 : 0)));
+      let baseCssScale;
+      if (isSmallScreen) {
+        baseCssScale = isPortrait
+          ? Math.max(0.54, Math.min(cssW / 660, cssH / 820))
+          : Math.max(0.60, Math.min(cssW / 960, cssH / 540));
+      } else {
+        baseCssScale = Math.min(cssW / 1200, cssH / 740);
+      }
+      const targetZoom =
+        baseCssScale * dpr * (1.1 - spdNorm * 0.16 - (focus.boostTimer > 0 ? 0.05 : 0));
       this.camZoom += (targetZoom - this.camZoom) * (1 - Math.exp(-4.5 * dt));
 
       const halfViewW = (W * 0.5) / this.camZoom;
@@ -696,6 +710,8 @@ export class RaceRenderer {
       } else {
         this.camY = this.track.worldH * 0.5;
       }
+      // Shift view slightly up on mobile portrait so thumb pads never cover the player's bike!
+      this.portraitOffsetY = isSmallScreen && isPortrait ? -H * 0.08 : 0;
     }
 
     // Decay screen shake
@@ -726,7 +742,7 @@ export class RaceRenderer {
     ctx.fillRect(0, 0, W, H);
 
     ctx.save();
-    ctx.translate(W * 0.5 + sx, H * 0.5 + sy);
+    ctx.translate(W * 0.5 + sx, H * 0.5 + (this.portraitOffsetY || 0) + sy);
     ctx.scale(this.camZoom, this.camZoom);
     ctx.translate(-this.camX, -this.camY);
 

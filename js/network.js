@@ -8,12 +8,11 @@ import { MqttLiteClient } from './mqtt-lite.js';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_PREFIX = 'motostupidgp-v1-';
 
-// Public TLS WebSocket MQTT brokers ordered by corporate-firewall compatibility (Port 443 first!)
+// Public TLS WebSocket MQTT brokers ordered by firewall compatibility (Port 443 first!)
 export const RELAY_BROKERS = [
-  { id: 0, label: 'Relay 443 (Anti-Firewall)', url: 'wss://demo.tbmq.io/mqtt', username: 'demo' },
+  { id: 0, label: 'Relay 443', url: 'wss://demo.tbmq.io/mqtt', username: 'demo' },
   { id: 1, label: 'Relay Backup #1', url: 'wss://broker.connectmq.com:8084/mqtt', username: null },
-  { id: 2, label: 'Relay Backup #2', url: 'wss://broker.emqx.io:8084/mqtt', username: null },
-  { id: 3, label: 'Relay Backup #3', url: 'wss://broker.hivemq.com:8884/mqtt', username: null },
+  { id: 2, label: 'Relay Backup #2', url: 'wss://broker.hivemq.com:8884/mqtt', username: null },
 ];
 
 const ICE_CONFIG = {
