@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Moto Stupid GP — Gran Premio della Pausa Caffè</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- ==================== SCREEN 1: HOME ==================== -->
+  <section id="screen-home" class="screen active">
+    <div class="home-shell">
+      <header class="hero-header">
+        <div class="hero-badges">
+          <span class="badge-pill badge-red">🏁 MULTIPLAYER P2P</span>
+          <span class="badge-pill badge-gold">2–6 COLLEGHI · ZERO SERVER</span>
+          <button id="btn-home-boss" class="badge-pill badge-ghost" title="Tasto Panico: Finto Excel (ESC)">📊 ESC = Finto Excel</button>
+        </div>
+        <h1 class="game-title">
+          <span class="title-accent">MOTO</span> STUPID <span class="title-gp">GP</span>
+        </h1>
+        <p class="game-subtitle">Gran Premio della Pausa Caffè — <strong>Chi arriva ultimo paga il caffè!</strong></p>
+      </header>
+
+      <div class="home-grid">
+        <!-- Left: Pilot & Garage Setup -->
+        <div class="card garage-card">
+          <div class="card-head">
+            <h2>🧑‍🚀 Il Tuo Pilota</h2>
+            <button id="btn-random-name" class="btn-mini" type="button" title="Nome casuale">🎲 Nome a caso</button>
+          </div>
+
+          <div class="name-row">
+            <input id="input-name" type="text" maxlength="16" placeholder="Il tuo nome da pilota..." autocomplete="off" />
+            <button id="btn-test-horn" class="btn-mini btn-horn" type="button" title="Prova il clacson">📯 Clacson</button>
+          </div>
+
+          <div class="section-label">Colore Tuta &amp; Casco</div>
+          <div id="home-colors" class="color-picker"></div>
+
+          <div class="section-label">Scegli il Mezzo Assurdo</div>
+          <div id="home-vehicles" class="vehicle-grid"></div>
+        </div>
+
+        <!-- Right: Multiplayer & Play Actions -->
+        <div class="card play-card">
+          <h2>🚀 Scendi in Pista</h2>
+          <p class="play-desc">
+            Ognuno gioca dal <strong>proprio PC o telefono</strong>. Crea una stanza e incolla il link nella chat dell'ufficio!
+          </p>
+
+          <button id="btn-create-room" class="btn-primary btn-xl" type="button">
+            <span class="btn-ico">🏁</span>
+            <span>
+              <strong>Crea Stanza Multiplayer</strong>
+              <small>Ottieni codice 4 cifre + link invito</small>
+            </span>
+          </button>
+
+          <div class="divider"><span>oppure entra dai colleghi</span></div>
+
+          <div class="join-box">
+            <input id="input-room-code" type="text" maxlength="6" placeholder="CODICE (es. K7M4)" autocomplete="off" />
+            <button id="btn-join-room" class="btn-secondary" type="button">Entra →</button>
+          </div>
+
+          <div id="home-status" class="status-msg hidden"></div>
+
+          <div class="divider"><span>vuoi provare subito?</span></div>
+
+          <button id="btn-play-solo" class="btn-outline btn-lg" type="button">
+            🤖 Gara Veloce Solo vs 5 Bot d'Ufficio
+          </button>
+
+          <div class="controls-legend">
+            <div class="legend-title">Comandi rapidi</div>
+            <div class="legend-grid">
+              <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o <kbd>↑↓←→</kbd> Guida</div>
+              <div><kbd>SHIFT</kbd> Piega &amp; Derapa (Turbo!)</div>
+              <div><kbd>SPAZIO</kbd> Usa Oggetto / Impenna</div>
+              <div><kbd>H</kbd> Clacson · <kbd>ESC</kbd> Finto Excel</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 2: LOBBY ==================== -->
+  <section id="screen-lobby" class="screen">
+    <div class="lobby-shell">
+      <header class="lobby-topbar">
+        <div class="lobby-brand">
+          <span class="logo-mini">🏍️ MOTO STUPID GP</span>
+          <div class="room-code-pill">
+            <span class="rc-label">STANZA</span>
+            <strong id="lobby-room-code">----</strong>
+          </div>
+          <button id="btn-copy-link" class="btn-copy" type="button">📋 Copia Link Invito</button>
+        </div>
+        <div class="lobby-top-actions">
+          <button id="btn-lobby-boss" class="btn-mini" type="button">📊 Excel (ESC)</button>
+          <button id="btn-leave-lobby" class="btn-mini btn-danger" type="button">🚪 Esci</button>
+        </div>
+      </header>
+
+      <div class="lobby-grid">
+        <!-- Column 1: Players & Taunts -->
+        <div class="card lobby-players-card">
+          <div class="card-head">
+            <h2>👥 Griglia Piloti <span id="lobby-player-count" class="count-badge">1/6</span></h2>
+            <span id="lobby-role-badge" class="role-badge">HOST</span>
+          </div>
+
+          <div id="lobby-player-list" class="player-list"></div>
+
+          <div class="taunt-section">
+            <div class="section-label">Sfottò Rapidi in Paddock</div>
+            <div id="lobby-taunt-buttons" class="taunt-buttons"></div>
+            <div id="lobby-chat-log" class="chat-log"></div>
+          </div>
+        </div>
+
+        <!-- Column 2: Race Settings + Garage Quick Switch -->
+        <div class="card lobby-settings-card">
+          <div class="card-head">
+            <h2>🗺️ Circuito &amp; Regole</h2>
+            <span id="settings-lock-hint" class="muted-hint"></span>
+          </div>
+
+          <div id="lobby-tracks" class="track-picker"></div>
+
+          <div class="settings-row">
+            <label class="setting-field">
+              <span>Modalità</span>
+              <select id="set-mode">
+                <option value="single">🏁 Gara Singola</option>
+                <option value="championship">🏆 Campionato (4 Circuiti)</option>
+              </select>
+            </label>
+            <label class="setting-field">
+              <span>Giri</span>
+              <select id="set-laps">
+                <option value="2">2 Giri (Lampo)</option>
+                <option value="3" selected>3 Giri (Standard)</option>
+                <option value="4">4 Giri</option>
+                <option value="5">5 Giri (Endurance)</option>
+              </select>
+            </label>
+            <label class="setting-field">
+              <span>Oggetti Stupidi</span>
+              <select id="set-items">
+                <option value="on" selected>☕ Sì (Caos!)</option>
+                <option value="off">🏍️ No (MotoGP Puro)</option>
+              </select>
+            </label>
+            <label class="setting-field">
+              <span>Bot d'Ufficio</span>
+              <select id="set-bots">
+                <option value="fill" selected>🤖 Riempi a 6 piloti</option>
+                <option value="0">0 Bot (Solo colleghi)</option>
+                <option value="2">2 Bot</option>
+                <option value="4">4 Bot</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="quick-garage">
+            <div class="section-label">Cambia Mezzo o Colore al volo</div>
+            <div class="quick-garage-row">
+              <div id="lobby-quick-vehicles" class="quick-veh-pills"></div>
+              <div id="lobby-quick-colors" class="quick-color-dots"></div>
+              <button id="btn-lobby-horn" class="btn-mini btn-horn" type="button">📯</button>
+            </div>
+          </div>
+
+          <div class="lobby-cta">
+            <button id="btn-start-race" class="btn-primary btn-xl" type="button">
+              🚦 AVVIA GRAN PREMIO!
+            </button>
+            <button id="btn-toggle-ready" class="btn-secondary btn-xl hidden" type="button">
+              ✅ SONO PRONTO!
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 3: LIVE RACE ==================== -->
+  <section id="screen-race" class="screen">
+    <canvas id="race-canvas"></canvas>
+
+    <!-- HUD Overlay -->
+    <div class="hud-layer">
+      <!-- Top Left: MotoGP Broadcast Tower -->
+      <div class="hud-tower">
+        <div class="tower-head">
+          <span class="tower-tag">GP LIVE</span>
+          <span id="hud-track-short">MUGELLINO</span>
+        </div>
+        <div id="hud-standings" class="tower-rows"></div>
+      </div>
+
+      <!-- Top Center: Lap, Timer, Lights, Banners -->
+      <div class="hud-center">
+        <div class="hud-lap-bar">
+          <div class="lap-box">
+            <span class="lap-lbl">GIRO</span>
+            <strong id="hud-lap">1/3</strong>
+          </div>
+          <div class="time-box">
+            <span class="lap-lbl">TEMPO</span>
+            <strong id="hud-timer">00:00.00</strong>
+          </div>
+          <div id="hud-champ-pill" class="champ-pill hidden">GARA 1/4</div>
+        </div>
+
+        <!-- 5 Red MotoGP Starting Lights -->
+        <div id="start-lights" class="start-lights hidden">
+          <div class="light-lamp"></div>
+          <div class="light-lamp"></div>
+          <div class="light-lamp"></div>
+          <div class="light-lamp"></div>
+          <div class="light-lamp"></div>
+        </div>
+
+        <div id="hud-banner" class="hud-banner hidden">VIA!!</div>
+        <div id="hud-wrong-way" class="wrong-way hidden">⚠️ CONTRARIO! GIRA!</div>
+        <div id="hud-finish-timer" class="finish-countdown hidden">Fine gara in 10s...</div>
+      </div>
+
+      <!-- Top Right: Item Slot & Controls -->
+      <div class="hud-top-right">
+        <div id="hud-item-box" class="item-slot">
+          <div class="item-slot-ring">
+            <span id="hud-item-emoji" class="item-emoji">—</span>
+          </div>
+          <div class="item-meta">
+            <span id="hud-item-name" class="item-name">Nessun oggetto</span>
+            <span class="item-key"><kbd>SPAZIO</kbd> Usa / Impenna</span>
+          </div>
+        </div>
+
+        <div class="hud-util-btns">
+          <button id="btn-mute" class="hud-icon-btn" type="button" title="Audio On/Off">🔊</button>
+          <button id="btn-race-boss" class="hud-icon-btn" type="button" title="Finto Excel (ESC)">📊</button>
+          <button id="btn-race-abort" class="hud-icon-btn" type="button" title="Torna alla Lobby">↩️</button>
+        </div>
+      </div>
+
+      <!-- Bottom Left: Minimap -->
+      <div class="hud-minimap-wrap">
+        <canvas id="minimap-canvas" width="200" height="140"></canvas>
+      </div>
+
+      <!-- Bottom Right: MotoGP Speedometer & Drift Bar -->
+      <div class="hud-telemetry">
+        <div class="tele-top">
+          <div class="speed-readout">
+            <strong id="hud-speed">0</strong>
+            <span>KM/H</span>
+          </div>
+          <div class="gear-box">
+            <span class="gear-lbl">MARCIA</span>
+            <strong id="hud-gear">N</strong>
+          </div>
+        </div>
+        <div class="rpm-bar-track">
+          <div id="hud-rpm-fill" class="rpm-bar-fill"></div>
+        </div>
+        <div class="drift-bar-wrap">
+          <span id="hud-drift-label">TURBO DERAPATA</span>
+          <div class="drift-bar-track">
+            <div id="hud-drift-fill" class="drift-bar-fill"></div>
+          </div>
+        </div>
+        <div class="tele-hints">
+          <kbd>SHIFT</kbd> Derapa · <kbd>SPAZIO</kbd> Oggetto/Impenna · <kbd>H</kbd> Clacson
+        </div>
+      </div>
+
+      <!-- Fake Teams Incoming Call Sabotage Overlay! -->
+      <div id="teams-call-popup" class="teams-popup hidden">
+        <div class="teams-avatar">👔</div>
+        <div class="teams-info">
+          <div class="teams-sub">Chiamata Microsoft Teams in arrivo...</div>
+          <div class="teams-caller">IL CAPO (Urgente!)</div>
+          <div id="teams-by" class="teams-by">Mandata da un collega infame</div>
+        </div>
+        <div class="teams-actions">
+          <button id="btn-teams-dismiss" class="teams-decline" type="button">📵 Fingi assenza</button>
+        </div>
+      </div>
+
+      <!-- Spectator Bar (only when joining mid-race) -->
+      <div id="spectator-bar" class="spectator-bar hidden">
+        👀 Modalità Spettatore — stai seguendo <strong id="spec-target-name">-</strong>
+        <button id="btn-spec-next" class="btn-mini" type="button">Cambia Pilota →</button>
+      </div>
+
+      <!-- Touch Controls for Mobile Colleagues -->
+      <div id="touch-controls" class="touch-controls">
+        <div class="touch-left">
+          <button class="touch-btn" data-bit="left">◀</button>
+          <button class="touch-btn" data-bit="right">▶</button>
+        </div>
+        <div class="touch-right">
+          <button class="touch-btn touch-sm" data-bit="horn">📯</button>
+          <button class="touch-btn touch-item" data-bit="item">⚡</button>
+          <button class="touch-btn touch-drift" data-bit="drift">DRIFT</button>
+          <button class="touch-btn touch-gas" data-bit="up">GAS</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 4: PODIUM & RESULTS ==================== -->
+  <section id="screen-results" class="screen">
+    <div class="results-shell">
+      <header class="results-header">
+        <div id="results-subtitle" class="results-sub">BANDIERA A SCACCHI 🏁</div>
+        <h2 id="results-title">PODIO DEL GRAN PREMIO</h2>
+      </header>
+
+      <!-- Visual 3-Step Podium -->
+      <div id="podium-stage" class="podium-stage"></div>
+
+      <!-- Coffee Loser Banner! -->
+      <div id="coffee-loser-banner" class="coffee-banner">
+        <span class="coffee-icon">☕</span>
+        <div>
+          <div class="coffee-stamp">PAGA IL CAFFÈ A TUTTI!</div>
+          <div id="coffee-loser-text" class="coffee-sub">Ultimo classificato al bar immediatamente!</div>
+        </div>
+      </div>
+
+      <!-- Standings Table -->
+      <div class="results-tables">
+        <div class="card results-card">
+          <h3>⏱️ Classifica Gara</h3>
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Pilota</th>
+                <th>Mezzo</th>
+                <th>Tempo</th>
+                <th>Giro Veloce</th>
+                <th>Punti</th>
+              </tr>
+            </thead>
+            <tbody id="results-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="championship-card" class="card results-card hidden">
+          <h3>🏆 Classifica Campionato</h3>
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Pilota</th>
+                <th>Punti Totali</th>
+              </tr>
+            </thead>
+            <tbody id="championship-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="results-actions">
+        <button id="btn-next-race" class="btn-primary btn-xl" type="button">🔄 Rivincita!</button>
+        <button id="btn-results-lobby" class="btn-secondary btn-lg" type="button">⚙️ Torna alla Lobby</button>
+        <span id="results-wait-hint" class="muted-hint hidden">In attesa che l'host avvii la prossima gara...</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== BOSS KEY: FAKE EXCEL OVERLAY (ESC) ==================== -->
+  <div id="boss-excel" class="boss-excel hidden" aria-hidden="true">
+    <div class="excel-titlebar">
+      <div class="excel-brand">📗 Excel · Q4_Budget_Forecast_2026_FINAL_v3.xlsx — Salvato</div>
+      <div class="excel-search">🔍 Cerca (Alt+Q)</div>
+      <div class="excel-user">Ufficio Controllo Gestione</div>
+    </div>
+    <div class="excel-ribbon">
+      <span>File</span><span class="active-tab">Home</span><span>Inserisci</span><span>Layout di pagina</span>
+      <span>Formule</span><span>Dati</span><span>Revisione</span><span>Visualizza</span>
+    </div>
+    <div class="excel-formulabar">
+      <div class="excel-cellref">D8</div>
+      <div class="excel-fx">fx</div>
+      <div class="excel-formula">=SOMMA(C4:C15)*1,082 - D16</div>
+    </div>
+    <div class="excel-sheet-wrap">
+      <table class="excel-table" id="excel-grid"></table>
+    </div>
+    <div class="excel-statusbar">
+      <div class="excel-tabs">
+        <span class="sheet-tab active">Riepilogo_Q4</span>
+        <span class="sheet-tab">Budget_2026</span>
+        <span class="sheet-tab">Analisi_KPI</span>
+        <span class="sheet-tab">Pianificazione_HR</span>
+      </div>
+      <div class="excel-hint">Pronto · Media: € 48.290,40 · Conteggio: 24 · (Premi ESC per chiudere)</div>
+    </div>
+  </div>
+
+  <!-- Vendored PeerJS (zero CDN dependency!) -->
+  <script src="./vendor/peerjs.min.js"></script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
